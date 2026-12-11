@@ -10,8 +10,9 @@ Visual Tutor takes the part of your screen you box, decides what a good teacher 
 
 ## Live
 
-- **Static demo (GitHub Pages):** https://premxai.github.io/visual-tutor-web/ — gallery, capture, box, whiteboard and annotate lessons all work; the "Teach me" call needs the serverless function below (Pages is static), so on Pages it falls back to an example lesson.
-- **Full app (Vercel):** follow *Deploying* below; one `vercel --prod` after the two env vars are in place gives the same app with live model calls, auth and the shared gallery.
+**https://visual-tutor-web.vercel.app** — the whole app: gallery, screen capture, box, both lesson modes, Supabase auth and saved lessons. The model call goes through `api/lesson.ts` on the same deploy; without a valid `AI_GATEWAY_API_KEY` the studio plays the closest recorded example instead (and says so).
+
+Repo: https://github.com/premxai/Aha
 
 ## Run it locally
 
@@ -87,7 +88,7 @@ flowchart LR
   K --> L
 ```
 
-- `src/shared/prompt.ts` — the teaching prompt (ported nearly verbatim from the desktop [visual-tutor](https://github.com/premxai/visual-tutor) engine, trimmed to the two modes). The model fills `think` first — what a teacher would show and why — then picks the mode.
+- `api/lesson.ts` — the teaching prompt and the model call (ported nearly verbatim from the desktop [visual-tutor](https://github.com/premxai/visual-tutor) engine, trimmed to the two modes). The model fills `think` first — what a teacher would show and why — then picks the mode.
 - `src/shared/lesson.ts` — the strict lesson schema and the validator that every step goes through in the browser.
 - `src/shared/board.ts` — whiteboard layout (lines placed automatically, a box that misses everything wraps the last line).
 - `src/shared/selection.ts` — selection geometry, ported from the engine.

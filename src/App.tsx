@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AuthDialog } from './components/Auth'
 import { Gallery } from './components/Gallery'
+import { HeroDemo } from './components/HeroDemo'
 import { LessonPage } from './components/LessonPage'
 import { Studio } from './components/Studio'
 import { isCloud, supabase } from './lib/supabase'
@@ -132,6 +133,7 @@ function Home({ gallery, loading }: { gallery: LessonRecord[]; loading: boolean 
   return (
     <>
       <section className="hero wrap">
+        <div className="hero-copy">
         <p className="kicker">A tutor that lives on your screen</p>
         <h1>
           Stuck inside an app?
@@ -152,6 +154,8 @@ function Home({ gallery, loading }: { gallery: LessonRecord[]; loading: boolean 
           </a>
         </div>
         <p className="muted small">No install. Chrome, Edge or Safari on a laptop. Nothing is recorded: one frame is grabbed.</p>
+        </div>
+        <HeroDemo />
       </section>
 
       <section className="how wrap">
