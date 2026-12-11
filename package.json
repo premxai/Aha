@@ -15,6 +15,7 @@
     "serve": "node scripts/serve.mjs"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.104",
     "@supabase/supabase-js": "^2.120.0",
     "ai": "^7.1.4",
     "katex": "^0.19.1",

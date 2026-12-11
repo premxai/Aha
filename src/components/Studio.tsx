@@ -202,6 +202,14 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
     }
   }
 
+  /** Turns a technical failure into a line a stranger can read on a projector. */
+  const friendly = (raw: string): string => {
+    if (/unauthenticated|api_gateway_api_key|401|no output generated/i.test(raw)) return 'the live tutor is not connected yet'
+    if (/failed to fetch|network|load failed/i.test(raw)) return 'the network dropped the question'
+    if (/rate limit|429|quota/i.test(raw)) return 'the tutor is busy'
+    return 'the live tutor did not answer this one'
+  }
+
   /** The closest example lesson, for when the part is over before the model answers. */
   const playFallback = (why: string): void => {
     const aspect = crop ? crop.width / crop.height : 1.6
@@ -214,7 +222,7 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
     setPhase('done')
     setPlaying(true)
     setError(null)
-    setFallback(why)
+    setFallback(friendly(why))
     setDemo(sample.image ? { image: sample.image, size } : null)
   }
 

@@ -6,7 +6,8 @@
  * step completes, so the lesson draws itself in the browser as the model writes it.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { createGateway, Output, streamText } from 'ai'
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
+import { createGateway, streamText, type LanguageModel } from 'ai'
 import { z } from 'zod'
 
 export const LESSON_PROMPT = `\
@@ -89,6 +90,9 @@ const ModelAction = z.object({
   h: z.number().optional(),
   x2: z.number().optional(),
   y2: z.number().optional(),
+  from: z.tuple([z.number(), z.number()]).optional().describe('arrow start, image pixels'),
+  to: z.tuple([z.number(), z.number()]).optional().describe('arrow end, image pixels'),
+  at: z.tuple([z.number(), z.number()]).optional().describe('board_write position, board units'),
   label: z.string().optional(),
   latex: z.string().optional(),
   text: z.string().optional(),
@@ -144,6 +148,109 @@ function readySteps(partial: unknown, emitted: number, final: boolean): unknown[
   return ready > emitted ? steps.slice(emitted, ready) : []
 }
 
+
+/**
+ * Neon's gateway refuses a JSON-schema response format while streaming, so the lesson is asked
+ * for as JSON *text* and cut into steps here as they complete. The browser still validates every
+ * step against its own strict schema before drawing anything.
+ */
+const JSON_INSTRUCTION = `
+Reply with ONE JSON object and nothing else: no prose, no markdown fence. Keys in this order:
+{"title": "a few words", "think": "one short line", "mode": "annotate" | "whiteboard",
+ "steps": [{"id": "s1", "say": "one or two spoken sentences", "actions": [ ... ]}]}
+
+An action is one of:
+{"type":"point","x":number,"y":number,"label":"1-3 words"}
+{"type":"circle","x":number,"y":number,"w":number,"h":number}
+{"type":"underline","x":number,"y":number,"w":number,"h":number,"label":"the exact words"}
+{"type":"arrow","from":[x,y],"to":[x,y],"label":"optional"}
+{"type":"crop_label","x":number,"y":number,"text":"1-3 words"}
+{"type":"board_write","latex":"one line of KaTeX, no $ signs"} or {"type":"board_write","text":"a few words"}
+{"type":"board_draw","shape":"line|arrow|box|circle","from":[x,y],"to":[x,y],"label":"optional"}
+Mark coordinates are pixels in image 1. Board units are x 0-100, y downward.
+JSON numbers only: no expressions, no NaN.
+`
+
+function sniffMeta(buf: string): { title: string; think: string; mode: string } | null {
+  const grab = (key: string): string | null => {
+    const m = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(buf)
+    if (!m) return null
+    try {
+      return JSON.parse(`"${m[1]}"`) as string
+    } catch {
+      return m[1]
+    }
+  }
+  const mode = grab('mode')
+  const title = grab('title')
+  const think = grab('think')
+  if (!mode && !title) return null
+  return { title: title ?? '', think: think ?? '', mode: mode ?? 'annotate' }
+}
+
+/** Complete objects of the "steps" array in a partially received JSON text. */
+function completeSteps(buf: string, from: number): unknown[] {
+  const start = buf.indexOf('"steps"')
+  if (start < 0) return []
+  const open = buf.indexOf('[', start)
+  if (open < 0) return []
+  const out: unknown[] = []
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let objStart = -1
+  for (let i = open + 1; i < buf.length; i++) {
+    const ch = buf[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') {
+      if (depth === 0) objStart = i
+      depth++
+    } else if (ch === '}') {
+      depth--
+      if (depth === 0 && objStart >= 0) {
+        try {
+          out.push(JSON.parse(buf.slice(objStart, i + 1)))
+        } catch {
+          /* an object that looks complete but is not: skip it */
+        }
+        objStart = -1
+      }
+    } else if (ch === ']' && depth === 0) break
+  }
+  return out.slice(from)
+}
+
+/**
+ * The gateway to call. Both are OpenAI-compatible from the model's point of view:
+ *  - Neon AI Gateway: set NEON_AI_GATEWAY_BASE_URL (the branch host, no path) and put the
+ *    `nt_live_…` credential in AI_GATEWAY_API_KEY (or NEON_AI_GATEWAY_TOKEN).
+ *  - Vercel AI Gateway: set only AI_GATEWAY_API_KEY (a `vck_…` key).
+ * AI_MODEL overrides the model id either way.
+ */
+function buildModel(): LanguageModel {
+  const neonBase = (process.env.NEON_AI_GATEWAY_BASE_URL ?? '').trim().replace(/\/+$/, '')
+  const neonToken = process.env.NEON_AI_GATEWAY_TOKEN || process.env.AI_GATEWAY_API_KEY || ''
+  if (neonBase) {
+    const neon = createOpenAICompatible({
+      name: 'neon-ai-gateway',
+      baseURL: `${neonBase}/v1`,
+      apiKey: neonToken,
+      // The gateway rejects a JSON *schema* response format while streaming, so ask for JSON
+      // mode instead: the browser validates every step anyway.
+      supportsStructuredOutputs: false
+    })
+    return neon(process.env.AI_MODEL || 'claude-sonnet-4-5')
+  }
+  const gateway = createGateway({ apiKey: process.env.AI_GATEWAY_API_KEY ?? '' })
+  return gateway(process.env.AI_MODEL || 'anthropic/claude-sonnet-4.5')
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     await run(req, res)
@@ -181,8 +288,7 @@ async function run(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return
   }
 
-  const gateway = createGateway({ apiKey: process.env.AI_GATEWAY_API_KEY })
-  const model = process.env.AI_MODEL || 'anthropic/claude-sonnet-4.5'
+  const model = buildModel()
 
   const sizes = [
     `Image 1: the selection, ${cropSize.width}x${cropSize.height} pixels (mark coordinates are in these pixels).`,
@@ -193,11 +299,8 @@ async function run(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   let why: string | null = null
   const result = streamText({
-    onError: ({ error }) => {
-      why = error instanceof Error ? error.message : String(error)
-    },
-    model: gateway(model),
-    system: LESSON_PROMPT,
+    model,
+    system: `${LESSON_PROMPT}\n${JSON_INSTRUCTION}`,
     temperature: 0.4,
     maxOutputTokens: 3000,
     messages: [
@@ -210,7 +313,16 @@ async function run(req: IncomingMessage, res: ServerResponse): Promise<void> {
         ]
       }
     ],
-    output: Output.object({ schema: ModelLesson })
+    onError: ({ error }) => {
+      const e = error as { message?: string; statusCode?: number; responseBody?: string; cause?: unknown }
+      const parts = [
+        e?.message,
+        e?.statusCode ? `HTTP ${e.statusCode}` : '',
+        e?.responseBody ? String(e.responseBody).slice(0, 200) : '',
+        e?.cause ? String(e.cause).slice(0, 200) : ''
+      ]
+      why = parts.filter(Boolean).join(' | ') || JSON.stringify(error).slice(0, 300)
+    }
   })
 
   res.writeHead(200, {
@@ -222,24 +334,36 @@ async function run(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.write(`${JSON.stringify(event)}\n`)
   }
 
+  let buffer = ''
   let emitted = 0
-  let sentMeta = false
+  let metaSent = false
   try {
-    for await (const partial of result.partialOutputStream) {
-      const p = partial as { title?: unknown; mode?: unknown; think?: unknown; steps?: unknown } | null
-      if (!sentMeta && p && (p.title !== undefined || p.mode !== undefined || Array.isArray(p.steps))) {
-        sentMeta = true
-        send({ type: 'meta', title: p.title, mode: p.mode, think: p.think })
+    for await (const chunk of result.textStream) {
+      buffer += chunk
+      if (!metaSent) {
+        const meta = sniffMeta(buffer)
+        if (meta) {
+          metaSent = true
+          send({ type: 'meta', ...meta })
+        }
       }
-      for (const step of readySteps(p, emitted, false)) {
+      const ready = completeSteps(buffer, emitted)
+      for (const step of ready) {
         emitted++
         send({ type: 'step', step })
       }
     }
-    for (const step of readySteps(await result.output, emitted, true)) {
+    // Anything the loop's sliding window left behind (a last object finished on the final chunk).
+    const tail = completeSteps(buffer, emitted)
+    for (const step of tail) {
       emitted++
       send({ type: 'step', step })
     }
+    if (!metaSent) {
+      const meta = sniffMeta(buffer)
+      if (meta) send({ type: 'meta', ...meta })
+    }
+    if (emitted === 0) throw new Error('the model sent no steps')
     send({ type: 'done', steps: emitted, usage: await result.usage })
   } catch (err) {
     const message = why ?? (err instanceof Error ? err.message : 'model failed')

@@ -62,7 +62,10 @@ export function LessonStage({
     return () => stopSpeaking()
   }, [speakOn])
 
-  const isWhiteboard = lesson.mode === 'whiteboard' || !lesson.image
+  // Follow the actions, not just the declared mode: a model that says "annotate" but writes
+  // whiteboard lines must still be seen, or the room watches a stage that never changes.
+  const hasBoard = steps.some((s) => s.actions.some((a) => a.type === 'board_write' || a.type === 'board_draw'))
+  const isWhiteboard = lesson.mode === 'whiteboard' || !lesson.image || hasBoard
 
   return (
     <div className="lesson">
