@@ -202,7 +202,15 @@ export async function saveLesson(input: SaveInput): Promise<LessonRecord> {
     })
     .select('id,created_at')
     .single()
-  if (error) throw new Error(error.message)
+  if (error) {
+    // The schema has not been applied yet (or storage is off): keep the lesson locally rather
+    // than losing the student's work, and say so.
+    if (/PGRST205|does not exist|schema cache|Bucket not found/i.test(error.message)) {
+      writeLocal([{ ...base, demo: true, mine: true }, ...readLocal()])
+      return { ...base, demo: true, mine: true, image: input.image, thumb: input.thumb ?? input.image }
+    }
+    throw new Error(error.message)
+  }
   return { ...base, id: data.id as string, image: imageUrl, thumb: thumbUrl, created_at: data.created_at as string }
 }
 
