@@ -7,7 +7,7 @@ import { Studio } from './components/Studio'
 import { isCloud, supabase } from './lib/supabase'
 import { listGallery, listMine, type LessonRecord } from './lib/store'
 
-const REPO = 'https://github.com/premxai/visual-tutor-web'
+const REPO = 'https://github.com/premxai/Aha'
 
 function useHashRoute(): string {
   const [hash, setHash] = useState(() => window.location.hash.replace(/^#/, '') || '/')

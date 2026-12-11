@@ -1,7 +1,7 @@
 /**
- * Whiteboard layout, ported from visual-tutor's app/src/shared/board.ts. Pure. The board is
- * 100 units wide; y grows downward in the same units. A board_write without a position goes on
- * the next free line.
+ * Whiteboard layout. Pure functions, so it can be tested without a browser. The board is 100
+ * units wide; y grows downward in the same units. A board_write without a position goes on the
+ * next free line.
  */
 import type { Step } from './lesson'
 

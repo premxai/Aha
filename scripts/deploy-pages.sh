@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the static demo for GitHub Pages and pushes dist/ to the gh-pages branch.
 set -euo pipefail
-repo=${1:-premxai/visual-tutor-web}
+repo=${1:-premxai/Aha}
 name=${repo#*/}
 npx vite build --base="/$name/"
 rm -rf .pages && mkdir .pages

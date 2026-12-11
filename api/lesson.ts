@@ -140,14 +140,7 @@ const sizeOf = (v: unknown): { width: number; height: number } | null => {
   return o && typeof o.width === 'number' && typeof o.height === 'number' ? { width: o.width, height: o.height } : null
 }
 
-/** Steps that are complete in a partial streamed object (see visual-tutor's completeSteps). */
-function readySteps(partial: unknown, emitted: number, final: boolean): unknown[] {
-  const steps = (partial as { steps?: unknown } | null)?.steps
-  if (!Array.isArray(steps)) return []
-  const ready = final ? steps.length : steps.length - 1
-  return ready > emitted ? steps.slice(emitted, ready) : []
-}
-
+/** Steps that are complete in a partially received JSON object: ready once the next one starts. */
 
 /**
  * Neon's gateway refuses a JSON-schema response format while streaming, so the lesson is asked
@@ -189,7 +182,7 @@ function sniffMeta(buf: string): { title: string; think: string; mode: string } 
 }
 
 /** Complete objects of the "steps" array in a partially received JSON text. */
-function completeSteps(buf: string, from: number): unknown[] {
+function readySteps(buf: string, from: number): unknown[] {
   const start = buf.indexOf('"steps"')
   if (start < 0) return []
   const open = buf.indexOf('[', start)
@@ -347,14 +340,14 @@ async function run(req: IncomingMessage, res: ServerResponse): Promise<void> {
           send({ type: 'meta', ...meta })
         }
       }
-      const ready = completeSteps(buffer, emitted)
+      const ready = readySteps(buffer, emitted)
       for (const step of ready) {
         emitted++
         send({ type: 'step', step })
       }
     }
     // Anything the loop's sliding window left behind (a last object finished on the final chunk).
-    const tail = completeSteps(buffer, emitted)
+    const tail = readySteps(buffer, emitted)
     for (const step of tail) {
       emitted++
       send({ type: 'step', step })

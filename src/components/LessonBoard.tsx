@@ -1,7 +1,6 @@
 /**
- * The whiteboard: math lines written with KaTeX and hand-drawn shapes, appearing one step at
- * a time. Ported from visual-tutor's renderer/panel/Board.tsx (the "writing" pacing is now
- * driven by the step index instead of speech).
+ * The whiteboard: math lines written with KaTeX and hand-drawn shapes, appearing one step at a
+ * time. The "writing" pacing is driven by the step index, so the board fills as the lesson plays.
  */
 import katex from 'katex'
 import rough from 'roughjs'

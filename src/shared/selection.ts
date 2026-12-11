@@ -1,4 +1,4 @@
-/** Selection geometry, ported from visual-tutor's app/src/shared/selection.ts. Pure. */
+/** Selection geometry. Pure: drags, bounds, clamping and image scaling, no DOM. */
 
 export interface Vec {
   x: number

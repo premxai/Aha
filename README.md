@@ -10,32 +10,31 @@ Visual Tutor takes the part of your screen you box, decides what a good teacher 
 
 ## Live
 
-**https://visual-tutor-web.vercel.app** — the whole app: gallery, screen capture, box, both lesson modes, Supabase auth and saved lessons. The model call goes through `api/lesson.ts` on the same deploy; without a valid `AI_GATEWAY_API_KEY` the studio plays the closest recorded example instead (and says so).
-
-Repo: https://github.com/premxai/Aha
+**https://visual-tutor-web.vercel.app** — gallery, screen capture, box, both lesson modes, sign-in and saved lessons. Model calls go through `api/lesson.ts` on the same deploy; if the gateway is unreachable the studio plays the closest recorded example and says so, so the stage is never empty.
 
 ## Run it locally
 
 ```bash
-git clone https://github.com/premxai/visual-tutor-web
-cd visual-tutor-web
+git clone https://github.com/premxai/Aha
+cd Aha
 npm install
 cp .env.example .env    # fill it in, or leave it empty for demo mode
 npm run dev             # http://localhost:5173 — the dev server also serves api/lesson.ts
 ```
 
-With no env vars the app runs in **demo mode**: the gallery shows bundled examples, lessons you save stay in `localStorage`, and asking for a new lesson shows the API error plus a *Watch an example* link. That is deliberate — a clone should always do something.
+With no env vars the app runs in **demo mode**: the gallery shows bundled examples, lessons you save stay in `localStorage`, and asking for a new lesson shows the API error plus a *Watch the closest example* link. A clone should always do something.
 
 ### Environment variables
 
 | Variable | Where | What it is |
 | --- | --- | --- |
+| `NEON_AI_GATEWAY_BASE_URL` | server only | AI Gateway branch host, e.g. `https://br-…aws.neon.tech`. Used when set. |
+| `AI_GATEWAY_API_KEY` | **server only** | Gateway credential (`nt_live_…` for Neon AI Gateway, `vck_…` for Vercel AI Gateway). Never reaches the browser. |
+| `AI_MODEL` | server only | Optional model id. Defaults to `claude-sonnet-4-5` on Neon, `anthropic/claude-sonnet-4.5` on Vercel. |
 | `VITE_SUPABASE_URL` | browser | Supabase project URL. Safe to expose. |
-| `VITE_SUPABASE_ANON_KEY` | browser | Supabase anon key. Safe to expose — RLS is what protects the data. |
-| `AI_GATEWAY_API_KEY` | **server only** | Vercel AI Gateway key. Never exposed to the browser: the model is called from `api/lesson.ts`, and the client only talks to that route. |
-| `AI_MODEL` | server only | Optional. Any AI Gateway vision model id. Defaults to `anthropic/claude-sonnet-4.5`. |
+| `VITE_SUPABASE_ANON_KEY` | browser | Supabase anon key. Safe to expose — RLS protects the data. |
 
-A key in client JavaScript is a public key. That is why `api/lesson.ts` exists and why nothing under `src/` reads `AI_GATEWAY_API_KEY`.
+A key in client JavaScript is a public key. That is why the model is called from `api/lesson.ts` and why nothing under `src/` reads `AI_GATEWAY_API_KEY`.
 
 ## Supabase setup
 
@@ -54,21 +53,16 @@ The gallery reads public lessons, so an anonymous visitor sees real examples bef
 ```bash
 npm i -g vercel
 vercel login
-vercel link                       # create a new project from this directory
+vercel link
 vercel env add VITE_SUPABASE_URL production
 vercel env add VITE_SUPABASE_ANON_KEY production
+vercel env add NEON_AI_GATEWAY_BASE_URL production
 vercel env add AI_GATEWAY_API_KEY production
-vercel env add AI_MODEL production        # optional
+vercel env add AI_MODEL production          # optional
 vercel --prod
 ```
 
-`vercel.json` sets `api/lesson.ts` to a 60-second Node function and builds the site from `dist`. Set the same three env vars for *Preview* if you want previews to work too.
-
-Static-only deploy (no model call, demo mode) — what GitHub Pages is running:
-
-```bash
-npm run deploy:pages     # builds with the repo sub-path and pushes dist/ to gh-pages
-```
+`VITE_*` values are compiled into the bundle, so set them before the first build; the rest are read per request. `vercel.json` sets the build, the `dist` output and the function's 60-second `maxDuration`.
 
 ## How it works
 
@@ -78,7 +72,7 @@ flowchart LR
   B --> C[drag a box]
   C --> D[crop at full resolution]
   D --> E[/api/lesson/]
-  E --> F[AI Gateway: streamText + Output.object]
+  E --> F[AI Gateway]
   F --> G[NDJSON: meta, step, step…]
   G --> H[zod-validate each step]
   H --> I{model picked a mode}
@@ -88,23 +82,22 @@ flowchart LR
   K --> L
 ```
 
-- `api/lesson.ts` — the teaching prompt and the model call (ported nearly verbatim from the desktop [visual-tutor](https://github.com/premxai/visual-tutor) engine, trimmed to the two modes). The model fills `think` first — what a teacher would show and why — then picks the mode.
-- `src/shared/lesson.ts` — the strict lesson schema and the validator that every step goes through in the browser.
-- `src/shared/board.ts` — whiteboard layout (lines placed automatically, a box that misses everything wraps the last line).
-- `src/shared/selection.ts` — selection geometry, ported from the engine.
-- `api/lesson.ts` — the serverless model call. Streams NDJSON: `meta` as soon as the title and mode are known, then each step the moment it is complete, so the lesson draws itself while the model is still writing.
+- `api/lesson.ts` — the teaching prompt and the model call. The model fills `think` first (what a teacher would show, and why), then picks the mode. The handler streams JSON text and cuts each finished step out of the buffer, so the lesson draws itself while the model is still writing.
+- `src/shared/lesson.ts` — the strict lesson schema and the validator every step passes through in the browser.
+- `src/shared/board.ts` — whiteboard layout: lines are placed automatically, and a box that misses every line wraps the last one.
+- `src/shared/selection.ts` — drag geometry, bounds and image scaling, as pure functions.
 - `src/components/` — capture studio, on-screen marks, whiteboard, player, gallery, auth.
 
-Safety: no `eval`; no `dangerouslySetInnerHTML`; KaTeX renders with `throwOnError`, `trust: false` and expand limits; every model number is clamped to the image or the board; image text is treated as content, never as instructions.
+Safety: no `eval`; no `dangerouslySetInnerHTML`; KaTeX renders with `throwOnError`, `trust: false` and expand limits; every model number is clamped to the image or the board; text inside the captured images is treated as content, never as instructions.
 
 ## What's next
 
-- **Mermaid diagrams** for flows and org charts (the engine has the renderer; it was cut for time so the two shipped modes stayed solid).
-- **Streaming speech** — the steps are spoken with the browser's own `speechSynthesis`; the desktop engine has a proper voice pipeline.
-- **Follow-up questions** on a lesson without re-capturing the screen (the engine keeps a text-only history).
+- **Mermaid diagrams** for flows and org charts — cut so the two shipped modes stayed solid.
+- **Streaming speech** — steps are spoken with the browser's own `speechSynthesis`; a proper voice pipeline would sound better.
+- **Follow-up questions** on a lesson without re-capturing the screen.
 - **Share links with OG images** per lesson.
-- **Rate limiting** on `api/lesson.ts` (one key, one room: fine tonight, not fine at scale).
+- **Rate limiting** on `api/lesson.ts`.
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE). Ported code (lesson schema, board layout, selection math, teaching prompt) comes from [premxai/visual-tutor](https://github.com/premxai/visual-tutor), also MIT.
+MIT — see [LICENSE](LICENSE).
