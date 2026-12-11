@@ -8,7 +8,7 @@ import { canShareScreen, captureScreen, cropFrame, frameFromFile, thumbnail, typ
 import { saveLesson } from '../lib/store'
 import { isCloud } from '../lib/supabase'
 import { dragToRect, type Rect } from '../shared/selection'
-import { SAMPLES } from '../shared/samples'
+import { pickSample } from '../shared/samples'
 import { toMeta, toStep, type Mode, type Step } from '../shared/lesson'
 import { LessonStage, type StageLesson } from './LessonStage'
 
@@ -54,6 +54,8 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
   const [playing, setPlaying] = useState(false)
   const [speakOn, setSpeakOn] = useState(true)
   const [saved, setSaved] = useState<string | null>(null)
+  const [fallback, setFallback] = useState<string | null>(null)
+  const [demo, setDemo] = useState<{ image: string; size: { width: number; height: number } } | null>(null)
   const [isPublic, setIsPublic] = useState(true)
   const [canSave, setCanSave] = useState(true)
 
@@ -70,6 +72,8 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
     setMeta({ title: '', mode: 'annotate', think: '' })
     setError(null)
     setSaved(null)
+    setFallback(null)
+    setDemo(null)
     setIndex(0)
   }, [])
 
@@ -146,6 +150,8 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
     setError(null)
     setSteps([])
     setSaved(null)
+    setDemo(null)
+    setFallback(null)
     setIndex(0)
     setPlaying(false)
     const size = { width: crop.width, height: crop.height }
@@ -184,16 +190,23 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
       setPlaying(true)
     } catch (err) {
       if (controller.signal.aborted) return
-      setError(`${err instanceof Error ? err.message : 'The tutor failed.'} — you can still watch an example below.`)
-      setPhase(steps.length > 0 ? 'done' : 'ready')
+      const why = err instanceof Error ? err.message : 'The tutor could not be reached.'
+      if (collected.length > 0) {
+        setPhase('done')
+        setError(why)
+      } else {
+        playFallback(why)
+      }
     } finally {
       abort.current = null
     }
   }
 
-  const playSample = (): void => {
-    const sample = SAMPLES.find((s) => s.mode === meta.mode) ?? SAMPLES[0]
-    const size = crop ? { width: crop.width, height: crop.height } : { width: 1280, height: 800 }
+  /** The closest example lesson, for when the part is over before the model answers. */
+  const playFallback = (why: string): void => {
+    const aspect = crop ? crop.width / crop.height : 1.6
+    const sample = pickSample(question, aspect)
+    const size = sample.mode === 'annotate' && sample.image ? { width: 1280, height: 800 } : { width: 1000, height: 560 }
     const built = sample.steps.map((s, i) => toStep({ ...s, id: `s${i + 1}` }, i, size)).filter((s): s is Step => s !== null)
     setMeta({ title: sample.title, mode: sample.mode, think: sample.think })
     setSteps(built)
@@ -201,6 +214,8 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
     setPhase('done')
     setPlaying(true)
     setError(null)
+    setFallback(why)
+    setDemo(sample.image ? { image: sample.image, size } : null)
   }
 
   const save = async (): Promise<void> => {
@@ -234,8 +249,8 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
           mode: meta.mode,
           think: meta.think,
           steps,
-          image: crop?.image ?? null,
-          imageSize: crop ? { width: crop.width, height: crop.height } : { width: 1280, height: 800 }
+          image: demo?.image ?? crop?.image ?? null,
+          imageSize: demo?.size ?? (crop ? { width: crop.width, height: crop.height } : { width: 1280, height: 800 })
         }
       : null
 
@@ -261,11 +276,20 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
           note={
             phase === 'done' ? (
               <div className="savebar">
+                {fallback && (
+                  <span className="example-note">
+                    Recorded example — {fallback}
+                    {question.trim() ? ` Nothing matched "${question.trim()}" live.` : ''}{' '}
+                    <button className="link" onClick={() => setPhase('ready')}>
+                      Try again
+                    </button>
+                  </span>
+                )}
                 <label className="toggle">
                   <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
                   Show in the public gallery
                 </label>
-                {saved ? (
+                {fallback ? null : saved ? (
                   <span className="ok">
                     Saved. <a href={`#/l/${saved}`}>Open it</a> · <a href="#/">See the gallery</a>
                   </span>
@@ -289,8 +313,8 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
         {error && (
           <div className="banner warn">
             {error}{' '}
-            <button className="link" onClick={playSample}>
-              Watch an example instead
+            <button className="link" onClick={() => playFallback(error ?? 'the live tutor is off')}>
+              Watch the closest example
             </button>
           </div>
         )}
@@ -393,7 +417,7 @@ export function Studio({ signedIn, onAskSignIn }: { signedIn: boolean; onAskSign
             </form>
             {error && (
               <div className="banner warn">
-                {error} <button className="link" onClick={playSample}>Watch an example</button>
+                {error} <button className="link" onClick={() => playFallback(error)}>Watch the closest example</button>
               </div>
             )}
           </div>

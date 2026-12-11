@@ -10,7 +10,31 @@ export interface SampleLesson {
   mode: 'annotate' | 'whiteboard'
   think: string
   image: string | null
+  /** Words that make this example the closest answer when the model cannot be reached. */
+  keywords: string[]
   steps: { say: string; actions: Record<string, unknown>[] }[]
+}
+
+/**
+ * The closest example to a question, for when the live model is unreachable: a stranger should
+ * see one lesson that answers something like what they asked, not a random placeholder.
+ */
+export function pickSample(question: string, aspect = 1.6): SampleLesson {
+  const q = question.toLowerCase()
+  let best = SAMPLES[0]
+  let bestScore = -Infinity
+  for (const sample of SAMPLES) {
+    let score = sample.keywords.reduce((n, k) => n + (q.includes(k) ? 2 : 0), 0)
+    if (/solve|simplify|derive|integral|equation|slope|calculus|algebra/.test(q) && sample.mode === 'whiteboard') score += 1
+    if (/explain|what is|why|click|code|function|stuck|error/.test(q) && sample.mode === 'annotate') score += 1
+    if (aspect > 1.9 && sample.mode === 'annotate') score += 0.5
+    if (aspect < 1.15 && sample.mode === 'whiteboard') score += 0.5
+    if (score > bestScore) {
+      bestScore = score
+      best = sample
+    }
+  }
+  return best
 }
 
 export const SAMPLES: SampleLesson[] = [
@@ -21,6 +45,7 @@ export const SAMPLES: SampleLesson[] = [
     mode: 'annotate',
     think: 'The error is already on screen: point at the two cells the formula divides.',
     image: `${import.meta.env.BASE_URL}samples/budget.png`,
+    keywords: ['div/0', 'div', 'spreadsheet', 'excel', 'formula', 'cell', 'rate', 'budget', 'sheet', 'error', 'hours'],
     steps: [
       {
         say: 'That error is a division by zero. The rate column divides spend by hours, and this July row has no hours at all.',
@@ -50,6 +75,7 @@ export const SAMPLES: SampleLesson[] = [
     mode: 'annotate',
     think: 'Read it line by line, underlining each line as it is explained.',
     image: `${import.meta.env.BASE_URL}samples/code.png`,
+    keywords: ['code', 'function', 'javascript', 'typescript', 'tax', 'line', 'variable', 'constant', 'loop', 'reduce', 'cart', 'checkout', 'bug'],
     steps: [
       {
         say: 'Line three fixes the sales tax rate as a constant, so nothing else in the file can quietly change it.',
@@ -79,6 +105,7 @@ export const SAMPLES: SampleLesson[] = [
     mode: 'whiteboard',
     think: 'Undo the operations one at a time, writing one line per move.',
     image: null,
+    keywords: ['solve', 'equation', 'algebra', '2x', 'x =', 'find x', 'linear'],
     steps: [
       { say: 'Start with the equation exactly as it was given.', actions: [{ type: 'board_write', latex: '2x + 3 = 11' }] },
       {
@@ -102,6 +129,7 @@ export const SAMPLES: SampleLesson[] = [
     mode: 'whiteboard',
     think: 'Show the difference quotient and let the h disappear; the rule falls out.',
     image: null,
+    keywords: ['derivative', 'slope', 'x squared', 'x^2', 'power rule', 'calculus', 'differentiate', 'limit'],
     steps: [
       { say: 'Take the simplest curve there is, x squared.', actions: [{ type: 'board_write', latex: 'f(x) = x^2' }] },
       {

@@ -7,10 +7,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && npm run buildapi",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "deploy:pages": "bash scripts/deploy-pages.sh"
+    "deploy:pages": "bash scripts/deploy-pages.sh",
+    "buildapi": "vite build --ssr api/lesson.ts --outDir .server --emptyOutDir --logLevel warn",
+    "serve": "node scripts/serve.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
